@@ -1,31 +1,46 @@
 <script>
     $(document).ready(function () {
+        var repository = {{ site.repository | jsonify }}
+        var rawUrl = 'https://raw.githubusercontent.com/' + repository + '/google-scholar-stats/gs_data.json'
+        var cdnUrl = 'https://cdn.jsdelivr.net/gh/' + repository + '@google-scholar-stats/gs_data.json'
         {% if site.google_scholar_stats_use_cdn %}
-        var gsDataBaseUrl = 'https://cdn.jsdelivr.net/gh/{{ site.repository }}@'
+        var urls = [cdnUrl, rawUrl]
         {% else %}
-        var gsDataBaseUrl = 'https://raw.githubusercontent.com/{{ site.repository }}/'
+        var urls = [rawUrl, cdnUrl]
         {% endif %}
-        $.getJSON(gsDataBaseUrl + "google-scholar-stats/gs_data.json", function (data) {
+        var cacheKey = 'google-scholar-stats:' + repository
+        var latestData = null
+        var normalizeTitle = function (title) {
+            return (title || '')
+                .toLowerCase()
+                .replace(/[\u2010-\u2015]/g, '-')
+                .replace(/[^a-z0-9]+/g, ' ')
+                .trim()
+        }
+
+        var applyStats = function (data) {
+            if (!data || !/^[0-9]+$/.test(String(data.citedby)) || !isFinite(Number(data.citedby))) {
+                return false
+            }
+            if (data.updated !== undefined && (typeof data.updated !== 'string' || !isFinite(Date.parse(data.updated)))) {
+                return false
+            }
+            // A CDN snapshot must not replace a more recent successful response.
+            if (latestData && (Date.parse(latestData.updated) || 0) > (Date.parse(data.updated) || 0)) {
+                return true
+            }
+            latestData = data
             var totalCitationElement = document.getElementById('total_cit')
-            if (totalCitationElement && data['citedby'] !== undefined) {
-                var displayedTotal = parseInt(totalCitationElement.textContent, 10)
-                var fetchedTotal = parseInt(data['citedby'], 10)
-                if (isNaN(displayedTotal) || fetchedTotal >= displayedTotal) {
-                    totalCitationElement.textContent = fetchedTotal
+            if (totalCitationElement) {
+                totalCitationElement.textContent = Number(data.citedby)
+                if (data.updated && isFinite(Date.parse(data.updated))) {
+                    totalCitationElement.parentNode.title = 'Google Scholar citations (updated ' + data.updated.slice(0, 10) + ')'
                 }
             }
 
-            var publications = data['publications'] || {}
-            var normalizeTitle = function (title) {
-                return (title || '')
-                    .toLowerCase()
-                    .replace(/[\u2010-\u2015]/g, '-')
-                    .replace(/[^a-z0-9]+/g, ' ')
-                    .trim()
-            }
-
+            var publications = data.publications || {}
             var citationEles = document.getElementsByClassName('show_paper_citations')
-            Array.prototype.forEach.call(citationEles, element => {
+            Array.prototype.forEach.call(citationEles, function (element) {
                 var paperId = element.getAttribute('data')
                 var publication = paperId ? publications[paperId] : null
 
@@ -33,7 +48,7 @@
                     var paperTitle = normalizeTitle(element.getAttribute('data-title'))
                     Object.keys(publications).some(function (publicationId) {
                         var candidate = publications[publicationId]
-                        if (normalizeTitle(candidate['bib'] && candidate['bib']['title']) === paperTitle) {
+                        if (paperTitle && candidate && normalizeTitle(candidate.bib && candidate.bib.title) === paperTitle) {
                             publication = candidate
                             return true
                         }
@@ -41,11 +56,35 @@
                     })
                 }
 
-                if (publication && publication['num_citations'] !== undefined) {
+                if (publication && publication.num_citations !== undefined) {
                     var label = element.getAttribute('data-label') || 'Citations'
-                    element.textContent = '| ' + label + ': ' + publication['num_citations']
+                    element.textContent = '| ' + label + ': ' + publication.num_citations
                 }
             })
-        })
+            try {
+                localStorage.setItem(cacheKey, JSON.stringify(data))
+            } catch (error) {
+                // Browsers may disable storage or exhaust its quota.
+            }
+            return true
+        }
+
+        try {
+            applyStats(JSON.parse(localStorage.getItem(cacheKey)))
+        } catch (error) {
+            // A missing or corrupt cache must not prevent a network refresh.
+        }
+        var fetchStats = function (index) {
+            if (index >= urls.length) {
+                console.warn('Citation data is unavailable; keeping the last displayed values.')
+                return
+            }
+            $.ajax({url: urls[index], dataType: 'json', timeout: 8000})
+                .done(function (data) {
+                    if (!applyStats(data)) fetchStats(index + 1)
+                })
+                .fail(function () { fetchStats(index + 1) })
+        }
+        fetchStats(0)
     })
 </script>

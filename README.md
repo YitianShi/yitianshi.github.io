@@ -38,7 +38,9 @@ AcadHomepage
 1. 配置谷歌学术引用爬虫：
     1. 在你的谷歌学术引用页面的url里找到你的谷歌学术ID：例如，在url https://scholar.google.com/citations?user=SCHOLAR_ID 中，`SCHOLAR_ID`部分即为你的谷歌学术ID。
     1. 在github本仓库页面的`Settings -> Secrets -> Actions -> New repository secret`中，添加`GOOGLE_SCHOLAR_ID`变量：`name=GOOGLE_SCHOLAR_ID`、`value=SCHOLAR_ID`。
-    1. 在github本仓库页面的`Action`中，点击*"I understand my workflows, go ahead and enable them"*启用workflows by clicking *"。本action将会谷歌学术引用的统计量数据`gs_data.json`到本仓库的`google-scholar-stats`分支中。每次修改main分支的内容会触发该action。本action也会在每天08:00 UTC定时触发。
+    1. 在本仓库的 `Actions` 页面启用 workflows。任务将 `gs_data.json` 发布到 `google-scholar-stats` 分支，在每天 UTC 02:17、08:17、14:17、20:17 尝试更新；修改 `master` 分支的爬虫或 workflow 文件也会触发，并可手动运行。
+    1. 爬虫从一次 Scholar 主页请求中读取总引用数和前 100 篇论文的引用数，最多尝试 3 次，每次设置连接和读取超时，失败后等待 10、20 秒再试。若只返回部分论文则保留其余论文的上次数据；若返回完整列表，则清理已删除或合并的旧记录。若仅论文解析失败，仍更新总数并保留论文及其 `publications_updated` 时间。若主页始终不可用，任务会报错，保留已发布数据和原更新时间。Google Scholar 仍可能限制 GitHub Actions 的出口 IP，无法保证每次抓取成功。
+    1. 本地验证：`python -m pip install -r google_scholar_crawler/requirements.txt`，然后运行 `python -m unittest discover -s google_scholar_crawler -p 'test_*.py'`。手动抓取：`GOOGLE_SCHOLAR_ID=你的ID python google_scholar_crawler/main.py --results /tmp/scholar-results`。
 1. 使用 [favicon-generator](https://redketchup.io/favicon-generator)生成favicon（网页icon文件），并下载所有文件到`REPO/images`。
 1. 修改主页配置文件[_config.yml](../_config.yml):
     1. `title`: 主页标题
@@ -47,7 +49,7 @@ AcadHomepage
     1. `google_analytics_id` (可选的): 谷歌Analytics ID
     1. SEO相关的键值 (可选的): 从搜索引擎的控制台里获得对应的ID (例如：Google, Bing and Baidu)，然后粘贴到这里。
     1. `author`: 主页作者信息，包括其他网页、Email、所在城市、大学等。
-    1. `google_scholar_stats_use_cdn`: 使用CDN读取存储于`https://raw.githubusercontent.com/`的google scholar引用统计数据，防止中国大陆地区被墙无法访问的情况。但是CDN有缓存，因此`google_scholar_stats_use_cdn : True`时，引用数据更新会有延迟。
+    1. `google_scholar_stats_use_cdn`: 设置引用数据的首选读取地址。`true` 优先使用 jsDelivr，`false` 优先使用 GitHub Raw；请求失败或超时会自动尝试另一个地址。浏览器会缓存最近成功的数据，且不会用旧 CDN 数据覆盖较新缓存。CDN 缓存可能导致更新延迟。
     1. 更多的配置信息在注释中有详细描述。
 1. 将你的主页内容添加到 [_pages/about.md](../_pages/about.md).
 1. 你的主页将会被部署到`https://USERNAME.github.io`.
